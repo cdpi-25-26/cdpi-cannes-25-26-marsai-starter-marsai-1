@@ -16,24 +16,25 @@ function createUser(req, res) {
     return res.status(400).json({ error: "Données manquantes" });
   }
 
-  const { username, password, role } = req.body;
+  const { first_name, last_name, email, password,} = req.body;
 
-  if (!username || !password || !role) {
-    return res.status(400).json({ error: "Tous les champs sont requis" });
+if (!first_name || !last_name || !email || !password ) {
+  return res.status(400).json({ error: "Tous les champs sont requis" });
+}
+
+// Vérifie si email déjà utilisé
+User.findOne({ where: { email } }).then(async (existingEmail) => {
+  if (existingEmail) {
+    return res.status(400).json({ error: "Email déjà utilisé" });
   }
 
-  User.findOne({ where: { username } }).then(async (user) => {
-    if (user) {
-      res.json({ message: "Utilisateur déjà existant", user });
-    } else {
-      const hash = await hashPassword(password);
-      User.create({ username: username, password: hash, role: role }).then(
-        (newUser) => {
-          res.status(201).json({ message: "Utilisateur créé", newUser });
-        },
-      );
-    }
-  });
+  const hash = await hashPassword(password);
+  User.create({ first_name, last_name, email, password: hash })
+      .then((newUser) => {
+        const { password, ...safeUser } = newUser.dataValues;
+        res.status(201).json({ message: "Utilisateur créé", newUser: safeUser });
+      });
+});
 }
 
 // Suppression
@@ -45,23 +46,33 @@ function deleteUser(req, res) {
 }
 
 // Modification
-function updateUser(req, res) {
+async function updateUser(req, res) {
   const { id } = req.params;
-  const { username, password, role } = req.body;
+  const { first_name, last_name, email, password, role } = req.body;
 
-  User.findOne({ where: { id } }).then((user) => {
-    if (user) {
-      user.username = username || user.username;
-      user.password = password || user.password;
-      user.role = role || user.role;
-
-      user.save().then((updatedUser) => {
-        res.json(updatedUser);
-      });
-    } else {
-      res.status(404).json({ error: "Utilisateur non trouvé" });
+  try {
+    const user = await User.findOne({ where: { id } });
+    
+    if (!user) {
+      return res.status(404).json({ error: "Utilisateur non trouvé" });
     }
-  });
+    
+    user.first_name = first_name || user.first_name;
+    user.last_name = last_name || user.last_name;
+    user.email = email || user.email;
+    user.role = role || user.role;
+    
+    // Hash password only if it's being updated
+    if (password) {
+      user.password = await hashPassword(password);
+    }
+
+    const updatedUser = await user.save();
+    const { password: _, ...safeUser } = updatedUser.dataValues;
+    res.json(safeUser);
+  } catch (error) {
+    res.status(500).json({ error: "Erreur lors de la mise à jour" });
+  }
 }
 
 // Récupérer un utilisateur par ID
@@ -76,9 +87,17 @@ function getUserById(req, res) {
   });
 }
 
-function findUserByUsername(username) {
-  return User.findOne({ where: { username } });
+function findUserByEmail(email) {
+  return User.findOne({ where: { email } });
 }
+
+// Get available roles
+function getRoles(req, res) {
+  res.json({
+    roles: ["ADMIN", "JURY", "PRODUCER"]
+  });
+}
+
 
 export default {
   getUsers,
@@ -86,5 +105,6 @@ export default {
   deleteUser,
   updateUser,
   getUserById,
-  findUserByUsername,
+  findUserByEmail,
+  getRoles,
 };
